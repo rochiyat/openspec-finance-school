@@ -17,6 +17,7 @@ Branch di tiap repo bertumpuk; merge dari atas ke bawah (atau set base PR ke bra
 | `kss-frontend` | `feat/ppdb-class-mappings` |
 | `iqrolife-backend` (poin 8) | `feat/ppdb-fee-schedules` (rochiyat/iqrolife-backend#28), setelah branch poin 1–7 |
 | `iqrolife` (poin 8) | `feat/ppdb-fee-schedules` (rochiyat/iqrolife#69), setelah branch poin 1–7 |
+| `iqrolife-backend`, `iqrolife` (poin 8, rincian biaya) | `feat/ppdb-fee-breakdown` di kedua repo; migrasinya ikut di 005 |
 | ERP (root) | `docker-compose.yml` dan `.env.production.example` (belum di-commit, ada perubahan lain di file yang sama); OpenSpec di `feat/ppdb-kss-enrollment-handoff-spec` |
 
 ## 2. Sebelum deploy
@@ -86,7 +87,7 @@ docker exec iqrolife-notif npm run seed
 5. Isi `PPDB_INTEGRATION_API_KEY`, lalu `docker compose up -d kss-backend iqrolife-backend`.
 6. **Backfill:** di PPDB → Formulir Review, klik **Kirim ke KSS** pada setiap formulir berstatus *Diterima* yang bertanda "Belum dikirim ke KSS".
 7. **Poin 8:** pastikan migrasi 005 sudah jalan, lalu `docker compose up -d --build iqrolife-backend` disusul `iqrolife-web` (backend dulu: web baru memanggil endpoint skema biaya).
-8. Login PPDB sebagai superadmin/staff → **Pengaturan → Skema Biaya** → buat skema KB dan KSS untuk tahun ajaran pendaftaran (mis. `2027/2028`), isi termin sesuai timeline. Sampai skema dibuat, formulir program itu **tidak bisa diterima**.
+8. Login PPDB sebagai superadmin/staff → **Pengaturan → Skema Biaya** → buat skema KB dan KSS untuk tahun ajaran pendaftaran (mis. `2027/2028`), isi **rincian biaya** (mis. uang investasi pendidikan + SPP Juli) dan termin sesuai timeline. Sampai skema dibuat, formulir program itu **tidak bisa diterima**.
    Rekening dan WA di pengumuman diambil dari Settings `ppdb_bank_name`, `ppdb_bank_account`, `ppdb_bank_holder`, `ppdb_whatsapp` (sudah diisi migrasi 005).
 
 ## 6. Verifikasi setelah deploy
@@ -106,10 +107,11 @@ docker exec iqrolife-notif npm run seed
   ```
 - [ ] Menerima formulir tanpa skema default untuk tahun ajaran & programnya → ditolak dengan pesan "Belum ada skema biaya default …".
 - [ ] Setelah skema dibuat, dialog **Lolos Seleksi** memilih skema default otomatis; orang tua melihat nominal dan termin yang sama di dashboard.
+- [ ] Pengumuman menampilkan "Biaya yang dibayarkan terdiri dari" dengan rincian dan total yang sama dengan skema.
 - [ ] Mengedit skema biaya tidak mengubah pengumuman formulir yang sudah diterima; tombol **Info biaya** mengganti skema satu anak.
 
 ## 7. Rollback
 
 - **Matikan handoff ke KSS saja:** kosongkan `PPDB_INTEGRATION_API_KEY` dan restart `kss-backend` + `iqrolife-backend`. Penerimaan formulir tetap jalan; handoff tercatat gagal dengan alasan dan bisa dikirim ulang nanti.
-- **Kembalikan aplikasi:** deploy ulang image sebelumnya. Untuk poin 8, kembalikan backend dan web bersamaan; web lama memakai template hardcode dan mengabaikan `acceptance_offer`. Kolom dan tabel baru (`original_amount`, `discount_amount`, `expected_amount`, `ppdb_kss_handoffs`, `ppdb_enrollments`, `ppdb_class_mappings`, `ppdb_fee_schedules`, `acceptance_offer`, `acceptance_note`, `accepted_at`) tidak mengganggu versi lama dan boleh dibiarkan.
+- **Kembalikan aplikasi:** deploy ulang image sebelumnya. Untuk poin 8, kembalikan backend dan web bersamaan; web lama memakai template hardcode dan mengabaikan `acceptance_offer`. Kolom dan tabel baru (`original_amount`, `discount_amount`, `expected_amount`, `ppdb_kss_handoffs`, `ppdb_enrollments`, `ppdb_class_mappings`, `ppdb_fee_schedules` (termasuk `breakdown`), `acceptance_offer`, `acceptance_note`, `accepted_at`) tidak mengganggu versi lama dan boleh dibiarkan.
 - **Catatan:** token reset password kini disimpan sebagai hash; link reset yang dibuat sebelum deploy tidak berlaku lagi (maks. 1 jam).
