@@ -18,6 +18,7 @@ Branch di tiap repo bertumpuk; merge dari atas ke bawah (atau set base PR ke bra
 | `iqrolife-backend` (poin 8) | `feat/ppdb-fee-schedules` (rochiyat/iqrolife-backend#28), setelah branch poin 1–7 |
 | `iqrolife` (poin 8) | `feat/ppdb-fee-schedules` (rochiyat/iqrolife#69), setelah branch poin 1–7 |
 | `iqrolife-backend`, `iqrolife` (poin 8, rincian biaya) | `feat/ppdb-fee-breakdown` di kedua repo; migrasinya ikut di 005 |
+| `iqrolife-backend`, `iqrolife` (poin 9, jadwal pengumuman) | `feat/ppdb-announcement-schedule` (rochiyat/iqrolife-backend#32, rochiyat/iqrolife#71); backend dulu, migrasi 006 dijalankan CI deploy |
 | ERP (root) | `docker-compose.yml` dan `.env.production.example` (belum di-commit, ada perubahan lain di file yang sama); OpenSpec di `feat/ppdb-kss-enrollment-handoff-spec` |
 
 ## 2. Sebelum deploy
@@ -117,6 +118,7 @@ docker exec iqrolife-notif npm run seed
 7. **Poin 8:** pastikan migrasi 005 sudah jalan (lewat CI deploy otomatis, §4.1), lalu `docker compose up -d --build iqrolife-backend` disusul `iqrolife-web` (backend dulu: web baru memanggil endpoint skema biaya).
 8. Login PPDB sebagai superadmin/staff → **Pengaturan → Skema Biaya** → buat skema KB dan KSS untuk tahun ajaran pendaftaran (mis. `2027/2028`), isi **rincian biaya** (mis. uang investasi pendidikan + SPP Juli) dan termin sesuai timeline. Sampai skema dibuat, formulir program itu **tidak bisa diterima**.
    Rekening dan WA di pengumuman diambil dari Settings `ppdb_bank_name`, `ppdb_bank_account`, `ppdb_bank_holder`, `ppdb_whatsapp` (sudah diisi migrasi 005).
+9. **Poin 9 (jadwal pengumuman):** setelah backend #32 dan web #71 ter-deploy, buka **Tahun Ajaran → Edit** tahun pendaftaran dan isi *Waktu buka* / *Waktu tutup*. Sebelum waktu buka, staf boleh menekan **Lolos Seleksi**: orang tua tetap melihat "Direview" + jadwal, dan pengiriman ke KSS (link aktivasi orang tua) ditahan lalu dikirim otomatis ≤5 menit setelah waktu buka. Setelah waktu tutup surat disembunyikan; info pembayaran tetap tampil sampai termin terakhir.
 
 ## 6. Verifikasi setelah deploy
 
@@ -136,6 +138,7 @@ docker exec iqrolife-notif npm run seed
 - [ ] Menerima formulir tanpa skema default untuk tahun ajaran & programnya → ditolak dengan pesan "Belum ada skema biaya default …".
 - [ ] Setelah skema dibuat, dialog **Lolos Seleksi** memilih skema default otomatis; orang tua melihat nominal dan termin yang sama di dashboard.
 - [ ] Pengumuman menampilkan "Biaya yang dibayarkan terdiri dari" dengan rincian dan total yang sama dengan skema.
+- [ ] Poin 9: sebelum waktu buka, akun orang tua melihat kartu "Pengumuman Hasil Seleksi … mulai <waktu>" dan status "Direview"; formulir yang diterima berstatus KSS "Belum dikirim". Setelah waktu buka (≤5 menit), status KSS menjadi terkirim dan surat penerimaan tampil.
 - [ ] Mengedit skema biaya tidak mengubah pengumuman formulir yang sudah diterima; tombol **Info biaya** mengganti skema satu anak.
 
 ## 7. Rollback
