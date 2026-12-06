@@ -1,6 +1,8 @@
 # Runbook Deploy: Perbaikan PPDB dan Handoff PPDB → KSS
 
-Dokumen ini mencakup semua perubahan PPDB (poin 1–7) karena env, migrasi dan urutan deploy-nya saling bergantung. Semua migrasi aman dijalankan lebih dari sekali.
+Dokumen ini mencakup semua perubahan PPDB (poin 1–8) karena env, migrasi dan urutan deploy-nya saling bergantung. Semua migrasi aman dijalankan lebih dari sekali.
+
+Poin 8 (skema biaya pengumuman kelulusan, migration 005) datang belakangan: bila poin 1–7 sudah ter-deploy, cukup jalankan baris 005 di §4, lalu langkah 7–8 di §5.
 
 ## 1. Branch dan urutan merge
 
@@ -13,6 +15,8 @@ Branch di tiap repo bertumpuk; merge dari atas ke bawah (atau set base PR ke bra
 | `iqrolife-notification-service` | `fix/ppdb-access-control` → `fix/ppdb-password-setup` → `fix/users-activation-link` |
 | `kss-backend` | `feat/ppdb-enrollment-intake` |
 | `kss-frontend` | `feat/ppdb-class-mappings` |
+| `iqrolife-backend` (poin 8) | `feat/ppdb-fee-schedules` (rochiyat/iqrolife-backend#28), setelah branch poin 1–7 |
+| `iqrolife` (poin 8) | `feat/ppdb-fee-schedules` (rochiyat/iqrolife#69), setelah branch poin 1–7 |
 | ERP (root) | `docker-compose.yml` dan `.env.production.example` (belum di-commit, ada perubahan lain di file yang sama); OpenSpec di `feat/ppdb-kss-enrollment-handoff-spec` |
 
 ## 2. Sebelum deploy
@@ -56,6 +60,11 @@ Ganti `-U postgres` dengan nilai `POSTGRES_USER` bila di `.env` root diubah.
 docker exec -i iqrolife-db psql -v ON_ERROR_STOP=1 -U postgres -d db_iqrolife < iqrolife-backend/src/migrations/003_add_registration_pricing.sql
 docker exec -i iqrolife-db psql -v ON_ERROR_STOP=1 -U postgres -d db_iqrolife < iqrolife-backend/src/migrations/004_add_kss_handoffs.sql
 
+# db_iqrolife — skema biaya & snapshot pengumuman kelulusan (poin 8).
+# WAJIB sebelum backend poin 8 naik: model Formulir membaca kolom acceptance_offer,
+# acceptance_note dan accepted_at, jadi tanpa migrasi ini semua query formulir error.
+docker exec -i iqrolife-db psql -v ON_ERROR_STOP=1 -U postgres -d db_iqrolife < iqrolife-backend/src/migrations/005_add_fee_schedules.sql
+
 # db_kss — tabel intake dan pemetaan kelas (juga dicatat di tabel migrations TypeORM)
 docker exec -i iqrolife-db psql -v ON_ERROR_STOP=1 -U postgres -d db_kss < kss-backend/sql/1800000000022-create-ppdb-integration-tables.sql
 ```
@@ -76,6 +85,9 @@ docker exec iqrolife-notif npm run seed
 4. Login KSS sebagai superadmin → menu **Pemetaan Kelas PPDB** → petakan setiap level PPDB (mis. `KSS A`, `KSS B`, `KSS C`) untuk tahun ajaran berjalan. Nama tahun ajaran di KSS harus sama persis dengan PPDB (mis. `2026/2027`).
 5. Isi `PPDB_INTEGRATION_API_KEY`, lalu `docker compose up -d kss-backend iqrolife-backend`.
 6. **Backfill:** di PPDB → Formulir Review, klik **Kirim ke KSS** pada setiap formulir berstatus *Diterima* yang bertanda "Belum dikirim ke KSS".
+7. **Poin 8:** pastikan migrasi 005 sudah jalan, lalu `docker compose up -d --build iqrolife-backend` disusul `iqrolife-web` (backend dulu: web baru memanggil endpoint skema biaya).
+8. Login PPDB sebagai superadmin/staff → **Pengaturan → Skema Biaya** → buat skema KB dan KSS untuk tahun ajaran pendaftaran (mis. `2027/2028`), isi termin sesuai timeline. Sampai skema dibuat, formulir program itu **tidak bisa diterima**.
+   Rekening dan WA di pengumuman diambil dari Settings `ppdb_bank_name`, `ppdb_bank_account`, `ppdb_bank_holder`, `ppdb_whatsapp` (sudah diisi migrasi 005).
 
 ## 6. Verifikasi setelah deploy
 
@@ -87,9 +99,17 @@ docker exec iqrolife-notif npm run seed
 - [ ] Form pendaftaran menampilkan biaya dari Settings dan potongan kupon yang benar; kupon tidak valid menampilkan alasannya.
 - [ ] Menerima formulir yang sudah direview → pesan "…sudah dikirim ke KSS (NIS …)", siswa dan orang tua muncul di KSS, orang tua menerima link aktivasi KSS.
 - [ ] Level tanpa pemetaan → formulir tetap diterima, status KSS "Gagal dikirim ke KSS" dengan alasan `PPDB_CLASS_MAPPING_MISSING`; setelah dipetakan, **Kirim ulang ke KSS** berhasil.
+- [ ] Migrasi 005: formulir lama berstatus *Diterima* punya `acceptance_offer` hasil backfill:
+  ```sql
+  -- db_iqrolife, harus 0
+  SELECT COUNT(*) FROM formulir_pendaftaran WHERE status = 'accepted' AND acceptance_offer IS NULL;
+  ```
+- [ ] Menerima formulir tanpa skema default untuk tahun ajaran & programnya → ditolak dengan pesan "Belum ada skema biaya default …".
+- [ ] Setelah skema dibuat, dialog **Lolos Seleksi** memilih skema default otomatis; orang tua melihat nominal dan termin yang sama di dashboard.
+- [ ] Mengedit skema biaya tidak mengubah pengumuman formulir yang sudah diterima; tombol **Info biaya** mengganti skema satu anak.
 
 ## 7. Rollback
 
 - **Matikan handoff ke KSS saja:** kosongkan `PPDB_INTEGRATION_API_KEY` dan restart `kss-backend` + `iqrolife-backend`. Penerimaan formulir tetap jalan; handoff tercatat gagal dengan alasan dan bisa dikirim ulang nanti.
-- **Kembalikan aplikasi:** deploy ulang image sebelumnya. Kolom dan tabel baru (`original_amount`, `discount_amount`, `expected_amount`, `ppdb_kss_handoffs`, `ppdb_enrollments`, `ppdb_class_mappings`) tidak mengganggu versi lama dan boleh dibiarkan.
+- **Kembalikan aplikasi:** deploy ulang image sebelumnya. Untuk poin 8, kembalikan backend dan web bersamaan; web lama memakai template hardcode dan mengabaikan `acceptance_offer`. Kolom dan tabel baru (`original_amount`, `discount_amount`, `expected_amount`, `ppdb_kss_handoffs`, `ppdb_enrollments`, `ppdb_class_mappings`, `ppdb_fee_schedules`, `acceptance_offer`, `acceptance_note`, `accepted_at`) tidak mengganggu versi lama dan boleh dibiarkan.
 - **Catatan:** token reset password kini disimpan sebagai hash; link reset yang dibuat sebelum deploy tidak berlaku lagi (maks. 1 jam).
