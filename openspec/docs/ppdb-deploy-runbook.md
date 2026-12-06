@@ -53,6 +53,34 @@ Untuk menjalankan di luar docker, contoh nilai ada di `.env.example` masing-masi
 
 ## 4. Migrasi database
 
+### 4.1 Otomatis lewat CI deploy (db_iqrolife, sejak 2026-12-06)
+
+Deploy CI (`deploy iqrolife-backend sha-…` → `~/erp/scripts/ci-deploy.sh`) menjalankan migrasi SQL db_iqrolife dari image baru **sebelum** container diganti:
+
+```bash
+IQROLIFE_BACKEND_TAG=sha-… docker compose run -T --rm --no-deps iqrolife-backend node api/migrate-sql.cjs
+```
+
+- Runner (rochiyat/iqrolife-backend#30) menerapkan `src/migrations/NNN_*.sql` yang belum tercatat, urut nama, di bawah advisory lock, lalu mencatat masing-masing di tabel `schema_migrations` (`name`, `checksum`, `applied_at`).
+- Satu file gagal → runner berhenti (file berikutnya tidak dijalankan), deploy dibatalkan, container lama tetap jalan. Cek `~/erp/logs/ci-deploy.log`, perbaiki, lalu deploy ulang.
+- Image sebelum #30 belum punya `api/migrate-sql.cjs`; langkah ini dilewati (log: "migrasi dilewati").
+- Rollback otomatis (image baru tidak sehat) **tidak** membatalkan migrasi: migrasi harus additive dan aman dijalankan ulang.
+- File yang sudah tercatat lalu diubah tidak dijalankan ulang; runner hanya memberi WARNING. Perubahan skema baru = file bernomor baru.
+- Produksi sudah di-baseline 2026-12-06 dengan 002–005 (`--mark-applied`; 002 tidak bisa dijalankan ulang di skema hasil `sequelize.sync()`).
+
+Cek status atau catat migrasi yang dijalankan manual (dari VPS, `~/erp`; `docker exec` butuh container yang sudah memakai image #30):
+
+```bash
+docker exec iqrolife-backend node api/migrate-sql.cjs --status
+docker exec iqrolife-backend node api/migrate-sql.cjs --mark-applied 006
+docker exec iqrolife-db psql -U postgres -d db_iqrolife -c "SELECT name, applied_at FROM schema_migrations ORDER BY name"
+```
+
+Backup script sebelum patch: `~/erp/scripts/ci-deploy.sh.bak-iqrolife-migrations-20261206-150931`.
+
+### 4.2 Manual (cadangan, dan db_kss)
+
+Perintah di bawah tetap berlaku bila deploy tidak lewat CI (mis. `docker compose up -d --build`). Setelah menjalankan file db_iqrolife secara manual, catat dengan `--mark-applied` agar CI tidak menjalankannya lagi.
 Jalankan sebelum container baru dinyalakan.
 Ganti `-U postgres` dengan nilai `POSTGRES_USER` bila di `.env` root diubah.
 
@@ -86,7 +114,7 @@ docker exec iqrolife-notif npm run seed
 4. Login KSS sebagai superadmin → menu **Pemetaan Kelas PPDB** → petakan setiap level PPDB (mis. `KSS A`, `KSS B`, `KSS C`) untuk tahun ajaran berjalan. Nama tahun ajaran di KSS harus sama persis dengan PPDB (mis. `2026/2027`).
 5. Isi `PPDB_INTEGRATION_API_KEY`, lalu `docker compose up -d kss-backend iqrolife-backend`.
 6. **Backfill:** di PPDB → Formulir Review, klik **Kirim ke KSS** pada setiap formulir berstatus *Diterima* yang bertanda "Belum dikirim ke KSS".
-7. **Poin 8:** pastikan migrasi 005 sudah jalan, lalu `docker compose up -d --build iqrolife-backend` disusul `iqrolife-web` (backend dulu: web baru memanggil endpoint skema biaya).
+7. **Poin 8:** pastikan migrasi 005 sudah jalan (lewat CI deploy otomatis, §4.1), lalu `docker compose up -d --build iqrolife-backend` disusul `iqrolife-web` (backend dulu: web baru memanggil endpoint skema biaya).
 8. Login PPDB sebagai superadmin/staff → **Pengaturan → Skema Biaya** → buat skema KB dan KSS untuk tahun ajaran pendaftaran (mis. `2027/2028`), isi **rincian biaya** (mis. uang investasi pendidikan + SPP Juli) dan termin sesuai timeline. Sampai skema dibuat, formulir program itu **tidak bisa diterima**.
    Rekening dan WA di pengumuman diambil dari Settings `ppdb_bank_name`, `ppdb_bank_account`, `ppdb_bank_holder`, `ppdb_whatsapp` (sudah diisi migrasi 005).
 
